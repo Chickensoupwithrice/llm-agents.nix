@@ -13,6 +13,7 @@
   formatelf,
   playwright-driver,
   libsecret,
+  libxkbcommon,
   python3,
   cacert,
   electron_44,
@@ -22,6 +23,7 @@
   rustPlatform,
   versionCheckHook,
   versionCheckHomeHook,
+  vulkan-loader,
   cctools,
   libicns,
   writeDarwinBundle,
@@ -30,14 +32,14 @@
 
 let
   pname = "t3code";
-  version = "0.1.12";
+  version = "0.1.13";
   pnpm = pnpm_11;
 
   src = fetchFromGitHub {
     owner = "pingdotgg";
     repo = "t3code";
     tag = "v${version}";
-    hash = "sha256-BeeKQGuTSeOejhzIFzpFLhVjuVRIc7eToWzGrHGNJqc=";
+    hash = "sha256-Frk9YQmkR5MrIo0+eMmYqFkit/Y2tf3JkOXy1c6srbs=";
   };
 
   # The web build's third-party-licenses vite plugin downloads SPDX license
@@ -56,9 +58,13 @@ let
     inherit version src;
 
     sourceRoot = "${src.name}/native/resource-monitor";
-    # inspects the test process's own RSS via procfs, 0 on some builders
-    checkFlags = [ "--skip=tests::loads_details_when_an_existing_process_becomes_selected" ];
-    cargoHash = "sha256-deTy3FFcOwhxZnEbWDXFGVFFoKUex434ADJQtchVzbs=";
+    checkFlags = [
+      # inspects the test process's own RSS via procfs, 0 on some builders
+      "--skip=tests::loads_details_when_an_existing_process_becomes_selected"
+      # compares against ps, which the darwin sandbox lacks
+      "--skip=mac_process_identities::reports_the_same_process_group_and_start_second_as_ps"
+    ];
+    cargoHash = "sha256-QartZALjE2BxgfKcV3CJjtG6oSNE/Vcbz2ESx1UrRbk=";
   };
 
   hyprlandSnapShot = rustPlatform.buildRustPackage {
@@ -111,6 +117,7 @@ let
     exec = "t3code-desktop %U";
     icon = "t3code";
     categories = [ "Development" ];
+    mimeTypes = [ "x-scheme-handler/t3code" ];
     # On Wayland the app_id comes from app.setDesktopName(), which upstream
     # hardcodes to com.t3tools.T3Code.desktop. X11 uses `--class t3code`, which
     # shells still match to this entry by its t3code.desktop file name.
@@ -176,10 +183,13 @@ stdenv.mkDerivation {
     xcbuild
   ];
 
-  # build:desktop compiles native/browser-secret against libsecret on linux
   buildInputs = lib.optionals stdenv.hostPlatform.isLinux [
+    # build:desktop compiles native/browser-secret against it
     libsecret
+    # for autoPatchelf of prebuilt native modules
+    libxkbcommon # xa11y
     stdenv.cc.cc.lib
+    vulkan-loader # transcribe-cpp GPU backend
   ];
 
   # We run electron on an unpacked tree, so app.isPackaged is false and the
@@ -307,10 +317,17 @@ stdenv.mkDerivation {
     runHook postInstall
   '';
 
-  # Electron, unlike node, does not already have libstdc++ loaded for the
-  # prebuilt pty.node (#10125).
+  # Electron, unlike node, does not already have libstdc++ loaded for
+  # prebuilt native modules (#10125). Limited to .node/.so because the trees
+  # also hold static-pie executables; musl prebuilds would fail autoPatchelf.
   postFixup = lib.optionalString stdenv.hostPlatform.isLinux ''
-    autoPatchelf "$out/libexec/t3code/apps/server/node_modules/node-pty/prebuilds/${platformKey}"
+    find "$out/libexec/t3code" "$desktop/libexec/t3code" -type f -name '*.node' \
+      \( -name '*musl*' -o -path '*/musl_*/*' \) -delete
+    mapfile -d "" nativeLibs < <(
+      find "$out/libexec/t3code" "$desktop/libexec/t3code" -type f \
+        \( -name '*.node' -o -name '*.so' -o -name '*.so.*' \) -print0
+    )
+    autoPatchelf -- "''${nativeLibs[@]}"
   '';
 
   postInstall = ''

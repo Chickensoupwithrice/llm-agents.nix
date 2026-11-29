@@ -1,24 +1,33 @@
 {
+  mkUpdater,
   lib,
   pkgs,
   flake,
-  fetchFromGitHub,
 }:
 
 let
   versionData = lib.importJSON ./hashes.json;
   inherit (versionData) version;
 
-  src = fetchFromGitHub {
+  # Upstream's nix/package.nix reads its dependency locks from the source, so
+  # the source has to exist at evaluation time; a derivation would need IFD.
+  src = builtins.fetchTree {
+    type = "github";
     owner = "lambda-symbolics";
     repo = "autolith";
-    tag = "v${version}";
-    inherit (versionData) hash;
+    inherit (versionData) rev narHash;
   };
 
-  # Vendored copy of upstream's nix/package.nix, refreshed by update.py.
-  upstream = import ./upstream-package.nix {
-    inherit src;
+  craneSrc = builtins.fetchTree {
+    type = "github";
+    owner = "ipetkov";
+    repo = "crane";
+    inherit (versionData.crane) rev narHash;
+  };
+  crane.mkLib = pkgs: import craneSrc { inherit pkgs; };
+
+  upstream = import "${src}/nix/package.nix" {
+    inherit src crane;
     pkgs = pkgs // {
       inherit sbcl;
       # cargoSetupHook forbids the vendored libgit2 that fff-c relies on
@@ -52,6 +61,7 @@ upstream.overrideAttrs (old: {
 
   passthru = old.passthru // {
     category = "AI Assistants";
+    updater = mkUpdater { kind = "script"; };
   };
 
   meta = old.meta // {
