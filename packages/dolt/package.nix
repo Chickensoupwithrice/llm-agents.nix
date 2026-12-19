@@ -15,14 +15,14 @@ let
   };
 in
 base.overrideAttrs (old: rec {
-  version = "2.8.4";
+  version = "2.8.6";
   src = fetchFromGitHub {
     owner = "dolthub";
     repo = "dolt";
     tag = "v${version}";
-    hash = "sha256-MrZdF11x/MsPg+YVR0tcwWlePBg/qqRILrwGom1xnQc=";
+    hash = "sha256-Ca5YDa0lF5ZV1PWgvi/jrnq5wfxTGfmmhlKhLDCXtJo=";
   };
-  vendorHash = "sha256-QqcEabA2xdtQoQgc6I8cU9IkEViS7Onb6FcIIAYcSow=";
+  vendorHash = "sha256-kY0MLLo6rgAuoOxWEuLER9uUdhlSlt79eVAVGK2FnOY=";
   passthru = (old.passthru or { }) // {
     hideFromDocs = true;
   };
